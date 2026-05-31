@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FootTrack Analytics</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #0f172a; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; }
+    .drop-zone { border: 2px dashed #475569; transition: all .2s; }
+    .drop-zone.over { border-color: #38bdf8; background: #0f3460; }
+    .progress-bar { transition: width .4s ease; }
+    .tab-btn { border-bottom: 2px solid transparent; transition: all .2s; }
+    .tab-btn.active { border-color: #38bdf8; color: #38bdf8; }
+    .rank-row:nth-child(even) { background: #1a2744; }
+    .winner-glow { box-shadow: 0 0 24px rgba(56,189,248,0.3); }
+    input[type=range] { accent-color: #38bdf8; }
+    select, input[type=number] { background: #0f172a; border: 1px solid #334155; border-radius: 6px; color: #e2e8f0; padding: 4px 8px; }
+    ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    #log-box { font-family: monospace; font-size: 12px; height: 120px; overflow-y: auto; background: #0f172a; border-radius: 8px; padding: 8px; }
+    .spinner { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+  <!-- Header -->
+  <div class="flex items-center gap-3 mb-8">
+    <div class="w-10 h-10 rounded-xl bg-sky-500 flex items-center justify-center text-xl">👁</div>
+    <div>
+      <h1 class="text-2xl font-bold text-sky-400">FootTrack Analytics</h1>
+      <p class="text-slate-400 text-sm">ระบบวิเคราะห์พฤติกรรมลูกค้าหน้าร้านค้า</p>
+    </div>
+  </div>
+
+  <!-- Top row: Upload + Config -->
+  <div id="setup-panel" class="grid md:grid-cols-2 gap-6 mb-6">
+
+    <!-- Upload -->
+    <div class="card p-6">
+      <h2 class="font-semibold text-slate-200 mb-4 flex items-center gap-2">
+        <span class="text-sky-400">📹</span> อัปโหลดวิดีโอ
+      </h2>
+      <div id="drop-zone" class="drop-zone rounded-xl p-8 text-center cursor-pointer hover:border-sky-500 hover:bg-sky-950/30"
+           onclick="document.getElementById('file-input').click()">
+        <div class="text-5xl mb-3">🎬</div>
+        <p class="text-slate-300 font-medium">คลิกหรือลากวางไฟล์วิดีโอ</p>
+        <p class="text-slate-500 text-sm mt-1">MP4, MOV, AVI, MKV</p>
+        <input type="file" id="file-input" accept="video/*" class="hidden" />
+      </div>
+      <div id="file-info" class="hidden mt-4 p-3 bg-sky-950/40 rounded-lg flex items-center gap-3">
+        <span class="text-2xl">🎞️</span>
+        <div class="flex-1 min-w-0">
+          <p id="file-name" class="text-sky-300 font-medium truncate"></p>
+          <p id="file-size" class="text-slate-400 text-sm"></p>
+        </div>
+        <button onclick="clearFile()" class="text-slate-500 hover:text-red-400 text-lg">✕</button>
+      </div>
+    </div>
+
+    <!-- Config -->
+    <div class="card p-6">
+      <h2 class="font-semibold text-slate-200 mb-4 flex items-center gap-2">
+        <span class="text-sky-400">⚙️</span> ตั้งค่า
+      </h2>
+      <div class="space-y-4">
+        <div>
+          <label class="text-sm text-slate-400 block mb-1">Detection Confidence</label>
+          <div class="flex items-center gap-3">
+            <input type="range" id="conf" min="0.1" max="0.9" step="0.05" value="0.30" class="flex-1"
+                   oninput="document.getElementById('conf-val').textContent = (+this.value).toFixed(2)" />
+            <span id="conf-val" class="text-sky-300 w-10 text-right text-sm font-mono">0.30</span>
+          </div>
+        </div>
+        <div>
+          <label class="text-sm text-slate-400 block mb-1">Tracker</label>
+          <select id="tracker" class="w-full">
+            <option value="botsort">BoT-SORT (แนะนำ)</option>
+            <option value="strongsort">StrongSORT</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm text-slate-400 block mb-1">ReID Model</label>
+          <select id="reid" class="w-full">
+            <option value="osnet_ibn_x1_0_msmt17.pt">OSNet-IBN x1.0 (แม่นยำสูง)</option>
+            <option value="osnet_x1_0_msmt17.pt">OSNet x1.0</option>
+            <option value="osnet_x0_5_msmt17.pt">OSNet x0.5 (เร็ว)</option>
+            <option value="osnet_x0_25_msmt17.pt">OSNet x0.25 (เร็วมาก)</option>
+            <option value="osnet_ain_x1_0_msmt17.pt">OSNet-AIN x1.0</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-sm text-slate-400 block mb-1">Device</label>
+          <select id="device" class="w-full">
+            <option value="mps">MPS (Apple Silicon)</option>
+            <option value="cpu">CPU</option>
+            <option value="cuda">CUDA (NVIDIA GPU)</option>
+          </select>
+        </div>
+      </div>
+      <button id="run-btn" onclick="startJob()"
+              class="mt-6 w-full bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold py-3 px-6 rounded-xl transition-colors flex items-center justify-center gap-2"
+              disabled>
+        <span>▶</span> เริ่มวิเคราะห์
+      </button>
+    </div>
+  </div>
+
+  <!-- Progress panel -->
+  <div id="progress-panel" class="hidden card p-6 mb-6">
+    <div class="flex items-center gap-3 mb-4">
+      <svg id="spinner" class="spinner w-5 h-5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+      </svg>
+      <h2 class="font-semibold text-slate-200">กำลังประมวลผล…</h2>
+      <span id="pct-label" class="ml-auto text-sky-400 font-mono text-sm">0%</span>
+    </div>
+    <div class="bg-slate-700 rounded-full h-3 mb-4 overflow-hidden">
+      <div id="progress-bar" class="progress-bar bg-sky-500 h-full rounded-full" style="width:0%"></div>
+    </div>
+    <div id="log-box"></div>
+  </div>
+
+  <!-- Results panel -->
+  <div id="results-panel" class="hidden space-y-6">
+
+    <!-- Stat cards -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="card p-4 text-center">
+        <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">คนที่หยุดนิ่ง</p>
+        <p id="stat-total" class="text-3xl font-bold text-white">—</p>
+      </div>
+      <div id="winner-card" class="card p-4 text-center winner-glow">
+        <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">หยุดนานที่สุด (GID)</p>
+        <p id="stat-winner" class="text-3xl font-bold text-sky-400">—</p>
+        <p id="stat-duration" class="text-slate-300 text-sm mt-1">—</p>
+      </div>
+      <div class="card p-4 text-center">
+        <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Site debug (DID)</p>
+        <p id="stat-site-winner" class="text-3xl font-bold text-emerald-400">—</p>
+        <p id="stat-site-duration" class="text-slate-300 text-sm mt-1">—</p>
+      </div>
+      <div class="card p-4 text-center">
+        <p class="text-slate-400 text-xs uppercase tracking-wider mb-1">Track IDs ดิบ</p>
+        <p id="stat-raw" class="text-3xl font-bold text-white">—</p>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="card p-6">
+      <div class="flex gap-6 border-b border-slate-700 mb-6">
+        <button class="tab-btn active pb-2 text-sm font-medium" onclick="switchTab('gid', this)">GID Mode (Stationary)</button>
+        <button class="tab-btn pb-2 text-sm font-medium text-slate-400" onclick="switchTab('site', this)">Stationary Site (Debug)</button>
+        <button class="tab-btn pb-2 text-sm font-medium text-slate-400" onclick="switchTab('video', this)">วิดีโอผลลัพธ์</button>
+      </div>
+
+      <!-- GID tab -->
+      <div id="tab-gid" class="tab-content">
+        <div class="grid md:grid-cols-2 gap-6">
+          <div>
+            <h3 class="text-sm font-semibold text-slate-300 mb-3">Ranking — GID ที่หยุดนิ่งนานที่สุด</h3>
+            <div id="gid-table" class="rounded-lg overflow-hidden border border-slate-700 text-sm"></div>
+          </div>
+          <div class="space-y-4">
+            <div>
+              <p class="text-sm text-slate-400 mb-2">Heatmap — ตำแหน่งที่อยู่นาน</p>
+              <img id="heatmap-gid" class="w-full rounded-lg border border-slate-700" alt="GID heatmap" />
+            </div>
+            <div>
+              <p class="text-sm text-slate-400 mb-2">Timeline</p>
+              <img id="timeline-gid" class="w-full rounded-lg border border-slate-700" alt="GID timeline" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Site tab -->
+      <div id="tab-site" class="tab-content hidden">
+        <div class="grid md:grid-cols-2 gap-6">
+          <div>
+            <h3 class="text-sm font-semibold text-slate-300 mb-3">Ranking — จุดที่มีคนหยุดยืนนานที่สุด</h3>
+            <div id="site-table" class="rounded-lg overflow-hidden border border-slate-700 text-sm"></div>
+          </div>
+          <div class="space-y-4">
+            <div>
+              <p class="text-sm text-slate-400 mb-2">Heatmap — จุดที่ลูกค้าหยุดยืน</p>
+              <img id="heatmap-site" class="w-full rounded-lg border border-slate-700" alt="Site heatmap" />
+            </div>
+            <div>
+              <p class="text-sm text-slate-400 mb-2">Timeline</p>
+              <img id="timeline-site" class="w-full rounded-lg border border-slate-700" alt="Site timeline" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Video tab -->
+      <div id="tab-video" class="tab-content hidden">
+        <video id="result-video" controls class="w-full rounded-lg border border-slate-700 bg-black"
+               style="max-height:600px">
+          <source id="video-src" src="" type="video/mp4" />
+          เบราว์เซอร์ไม่รองรับการแสดงวิดีโอนี้
+        </video>
+        <div class="mt-3 flex gap-3">
+          <a id="dl-video" href="#" download class="text-sky-400 hover:underline text-sm">⬇ ดาวน์โหลดวิดีโอ</a>
+          <a id="dl-json"  href="#" download="result.json" class="text-sky-400 hover:underline text-sm">⬇ ดาวน์โหลด JSON</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- New analysis button -->
+    <div class="text-center">
+      <button onclick="resetUI()" class="text-slate-400 hover:text-white text-sm border border-slate-700 rounded-lg px-5 py-2 hover:border-slate-500 transition-colors">
+        + วิเคราะห์วิดีโอใหม่
+      </button>
+    </div>
+  </div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────────
+let selectedFile = null;
+let currentJobId = null;
+let evtSource    = null;
+
+// ── File handling ──────────────────────────────────────────────────────────────
+const dropZone  = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) setFile(f);
+});
+fileInput.addEventListener('change', () => fileInput.files[0] && setFile(fileInput.files[0]));
+
+function setFile(f) {
+  selectedFile = f;
+  document.getElementById('file-info').classList.remove('hidden');
+  document.getElementById('file-name').textContent = f.name;
+  document.getElementById('file-size').textContent = (f.size / 1e6).toFixed(1) + ' MB';
+  document.getElementById('run-btn').disabled = false;
+}
+
+function clearFile() {
+  selectedFile = null;
+  fileInput.value = '';
+  document.getElementById('file-info').classList.add('hidden');
+  document.getElementById('run-btn').disabled = true;
+}
+
+// ── Start job ──────────────────────────────────────────────────────────────────
+async function startJob() {
+  if (!selectedFile) return;
+
+  document.getElementById('setup-panel').classList.add('hidden');
+  document.getElementById('progress-panel').classList.remove('hidden');
+  document.getElementById('results-panel').classList.add('hidden');
+
+  const cfg = {
+    conf:         parseFloat(document.getElementById('conf').value),
+    tracker_type: document.getElementById('tracker').value,
+    reid_weights: document.getElementById('reid').value,
+    device:       document.getElementById('device').value,
+  };
+
+  const fd = new FormData();
+  fd.append('video', selectedFile);
+  fd.append('config', JSON.stringify(cfg));
+
+  let res;
+  try {
+    res = await fetch('/jobs', { method: 'POST', body: fd });
+  } catch(e) {
+    alert('ไม่สามารถเชื่อมต่อ server ได้: ' + e.message);
+    resetUI();
+    return;
+  }
+  const data = await res.json();
+  currentJobId = data.job_id;
+  listenProgress(currentJobId);
+}
+
+// ── SSE progress ───────────────────────────────────────────────────────────────
+function listenProgress(jobId) {
+  evtSource = new EventSource(`/jobs/${jobId}/stream`);
+  evtSource.onmessage = e => {
+    const job = JSON.parse(e.data);
+    updateProgress(job);
+    if (job.status === 'done') {
+      evtSource.close();
+      showResults(jobId, job.result);
+    } else if (job.status === 'error') {
+      evtSource.close();
+      showError(job.error);
+    }
+  };
+  evtSource.onerror = () => evtSource.close();
+}
+
+function updateProgress(job) {
+  const pct = Math.round(job.progress || 0);
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('pct-label').textContent = pct + '%';
+  const box = document.getElementById('log-box');
+  const line = document.createElement('div');
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${job.message}`;
+  line.className = 'text-slate-400';
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ── Show results ───────────────────────────────────────────────────────────────
+function showResults(jobId, result) {
+  document.getElementById('progress-panel').classList.add('hidden');
+  document.getElementById('results-panel').classList.remove('hidden');
+
+  const stats = result.stats;
+  const gidR  = result.gid_result;
+  const siteR = result.site_result;
+
+  document.getElementById('stat-total').textContent    = stats.gid_analysed;
+  document.getElementById('stat-raw').textContent      = stats.raw_tracklets;
+  const gidMetric = Object.prototype.hasOwnProperty.call(gidR, 'longest_stationary_s') && gidR.longest_stationary_s > 0
+    ? 'stationary' : 'presence';
+  const gidDuration = gidMetric === 'stationary' ? gidR.longest_stationary_s : gidR.longest_presence_s;
+  document.getElementById('stat-winner').textContent   = `GID ${gidR.winner_gid}`;
+  document.getElementById('stat-duration').textContent = formatSec(gidDuration);
+  document.getElementById('stat-site-winner').textContent  = `DID ${siteR.winner_did}`;
+  document.getElementById('stat-site-duration').textContent = formatSec(siteR.longest_dwell_s);
+
+  buildTable('gid-table',  gidR.ranking,  'GID',  gidMetric);
+  buildTable('site-table', siteR.ranking, 'DID',  'dwell');
+
+  // Images (add cache-buster)
+  const bust = Date.now();
+  document.getElementById('heatmap-gid').src   = `/jobs/${jobId}/heatmap/gid?t=${bust}`;
+  document.getElementById('timeline-gid').src  = `/jobs/${jobId}/timeline/gid?t=${bust}`;
+  document.getElementById('heatmap-site').src  = `/jobs/${jobId}/heatmap/site?t=${bust}`;
+  document.getElementById('timeline-site').src = `/jobs/${jobId}/timeline/site?t=${bust}`;
+
+  // Video
+  const videoSrc = `/jobs/${jobId}/video?t=${bust}`;
+  document.getElementById('video-src').src = videoSrc;
+  document.getElementById('result-video').load();
+  document.getElementById('dl-video').href = videoSrc;
+  document.getElementById('dl-json').href  = `/jobs/${jobId}/json`;
+}
+
+function buildTable(containerId, ranking, idLabel, metric) {
+  const container = document.getElementById(containerId);
+  if (!ranking || ranking.length === 0) {
+    container.innerHTML = '<p class="p-4 text-slate-500 text-center">ไม่มีข้อมูล</p>';
+    return;
+  }
+  const rows = ranking.map((r, i) => {
+    const idVal = r[`${idLabel.toLowerCase()}_id`];
+    const dur   = r[`longest_${metric}_s`];
+    const win   = r[`${metric}_window_s`] || [0, 0];
+    const gids  = r.source_global_ids ? r.source_global_ids.join(', ') : '—';
+    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}`;
+    return `<tr class="rank-row">
+      <td class="py-2 px-3 text-center">${medal}</td>
+      <td class="py-2 px-3 font-mono text-sky-300">${idLabel} ${idVal}</td>
+      <td class="py-2 px-3 text-right font-semibold">${formatSec(dur)}</td>
+      <td class="py-2 px-3 text-right text-slate-400 text-xs">${win[0].toFixed(1)}s–${win[1].toFixed(1)}s</td>
+      ${idLabel === 'DID' ? `<td class="py-2 px-3 text-slate-500 text-xs">GID: ${gids}</td>` : ''}
+    </tr>`;
+  }).join('');
+
+  container.innerHTML = `<table class="w-full">
+    <thead><tr class="bg-slate-800 text-slate-400 text-xs uppercase">
+      <th class="py-2 px-3 text-center">#</th>
+      <th class="py-2 px-3 text-left">ID</th>
+      <th class="py-2 px-3 text-right">ระยะเวลา</th>
+      <th class="py-2 px-3 text-right">ช่วงเวลา</th>
+      ${idLabel === 'DID' ? '<th class="py-2 px-3">GIDs</th>' : ''}
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+function showError(msg) {
+  document.getElementById('progress-panel').classList.add('hidden');
+  document.getElementById('setup-panel').classList.remove('hidden');
+  alert('เกิดข้อผิดพลาด:\n' + msg);
+}
+
+// ── Tabs ───────────────────────────────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+  document.querySelectorAll('.tab-btn').forEach(el => { el.classList.remove('active'); el.classList.add('text-slate-400'); });
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  btn.classList.add('active');
+  btn.classList.remove('text-slate-400');
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+function formatSec(s) {
+  if (s == null) return '—';
+  const m = Math.floor(s / 60);
+  const sec = (s % 60).toFixed(1);
+  return m > 0 ? `${m}m ${sec}s` : `${sec}s`;
+}
+
+function resetUI() {
+  if (evtSource) evtSource.close();
+  currentJobId = null;
+  clearFile();
+  document.getElementById('setup-panel').classList.remove('hidden');
+  document.getElementById('progress-panel').classList.add('hidden');
+  document.getElementById('results-panel').classList.add('hidden');
+  document.getElementById('progress-bar').style.width = '0%';
+  document.getElementById('pct-label').textContent = '0%';
+  document.getElementById('log-box').innerHTML = '';
+}
+</script>
+</body>
+</html>
